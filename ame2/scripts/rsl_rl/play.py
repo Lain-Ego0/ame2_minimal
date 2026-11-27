@@ -41,6 +41,7 @@ parser.add_argument("--fly", action="store_true", default=False, help="Apply an 
 parser.add_argument("--viz_lidar", action="store_true", default=False, help="Debug: hide all other overlays and draw ONLY the lidar_cam hit points plus lines from the sensor origin to each hit (env 0).")
 parser.add_argument("--return_home", action="store_true", default=False, help="Once a robot gets within 0.5 m of its commanded goal, re-target the command to its episode spawn pose so it walks there and back (exercises the neural-map memory on the return leg).")
 parser.add_argument("--no_markers", action="store_true", default=False, help="Disable ALL visualization overlays (height-scan/attention/neural-map markers, sensor debug dots, goal arrows) for clean renders, e.g. video recording.")
+parser.add_argument("--fixed_cam", action="store_true", default=False, help="Video only: fixed elevated third-person camera framing the whole terrain patch of env 0 (instead of the chase camera).")
 parser.add_argument("--terrain", type=str, default=None, help="Select a single sub-terrain by name from the FULL training generator (overrides the play cfg's hardcoded pick), e.g. climb_up, stones, gap.")
 parser.add_argument("--difficulty", type=float, default=None, help="Pin the terrain difficulty (sets difficulty_range=(d, d)).")
 parser.add_argument("--terrain_height", type=float, default=None, help="Pin the selected terrain's height (sets min_height = max_height, making it difficulty-independent); climb_up / climb_down style terrains only.")
@@ -431,6 +432,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if args_cli.difficulty is not None:
         env_cfg.scene.terrain.terrain_generator.difficulty_range = (args_cli.difficulty, args_cli.difficulty)
 
+    # fixed overview shots benefit from more pixels: the robot is small in a
+    # whole-terrain frame, so record at 1080p instead of the 720p default
+    if args_cli.video and args_cli.fixed_cam:
+        env_cfg.viewer.resolution = (1920, 1080)
+
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
 
@@ -448,6 +454,12 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 vcc._viewport_camera_update_handle = None
             env.unwrapped.viewport_camera_controller = None
         video_cam_robot = env.unwrapped.scene["robot"]
+        if args_cli.fixed_cam:
+            base = env.unwrapped.scene.env_origins[0].detach().cpu().numpy()
+            env.unwrapped.sim.set_camera_view(
+                eye=(float(base[0]), float(base[1]) - 13.5, float(base[2]) + 8.5),
+                target=(float(base[0]), float(base[1]) + 1.0, float(base[2]) + 0.5),
+            )
 
     # convert to single-agent instance if required by the RL algorithm
     if isinstance(env.unwrapped, DirectMARLEnv):
@@ -724,7 +736,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 actions *= 0.0
 
             # --- chase camera (video only): 3rd-person view behind env 0 ---
-            if video_cam_robot is not None:
+            if video_cam_robot is not None and not args_cli.fixed_cam:
                 root = video_cam_robot.data.root_pos_w[0]
                 yaw = float(video_cam_robot.data.heading_w[0])
                 fx, fy = math.cos(yaw), math.sin(yaw)

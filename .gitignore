@@ -9,3 +9,10 @@ hydra.log
 *.webm
 *.mkv
 *.avi
+
+# Per-terrain recording artifacts (clips themselves match *.mp4 above).
+outputs/videos/clips/
+outputs/videos/clips_overview/
+
+# Python bytecode
+__pycache__/
