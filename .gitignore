@@ -1,0 +1,11 @@
+# Local run artifacts (hydra configs / logs from train + play runs)
+.hydra/
+hydra.log
+
+# Video captures: large binaries, deliberately kept out of git.
+# Re-record them with the commands in outputs/videos/README.md.
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.avi

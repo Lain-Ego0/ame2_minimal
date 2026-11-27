@@ -434,6 +434,21 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
 
+    # For recording, take the viewport camera over from Isaac Lab's tracker: its
+    # fixed world-frame offset keeps the robot small and lets neighbouring play
+    # envs crowd the frame. A chase camera driven from the robot pose reads
+    # much better in a video, so unsubscribe the tracker and drive it ourselves.
+    video_cam_robot = None
+    if args_cli.video:
+        vcc = getattr(env.unwrapped, "viewport_camera_controller", None)
+        if vcc is not None:
+            handle = getattr(vcc, "_viewport_camera_update_handle", None)
+            if handle is not None:
+                handle.unsubscribe()
+                vcc._viewport_camera_update_handle = None
+            env.unwrapped.viewport_camera_controller = None
+        video_cam_robot = env.unwrapped.scene["robot"]
+
     # convert to single-agent instance if required by the RL algorithm
     if isinstance(env.unwrapped, DirectMARLEnv):
         env = multi_agent_to_single_agent(env)
@@ -707,6 +722,15 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             if fly_controller is not None:
                 fly_controller.step()
                 actions *= 0.0
+
+            # --- chase camera (video only): 3rd-person view behind env 0 ---
+            if video_cam_robot is not None:
+                root = video_cam_robot.data.root_pos_w[0]
+                yaw = float(video_cam_robot.data.heading_w[0])
+                fx, fy = math.cos(yaw), math.sin(yaw)
+                eye = (float(root[0]) - 3.0 * fx, float(root[1]) - 3.0 * fy, float(root[2]) + 1.25)
+                target = (float(root[0]) + 0.9 * fx, float(root[1]) + 0.9 * fy, float(root[2]) + 0.5)
+                env.unwrapped.sim.set_camera_view(eye=eye, target=target)
 
             # env stepping
             obs, _, dones, _ = env.step(actions)
